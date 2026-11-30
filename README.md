@@ -1,6 +1,6 @@
 # RestoPlus — Restoran Sipariş, QR Menü ve Stok Takip Sistemi
 
-PHP ve MySQL tabanlı; müşterilerin masa üzerindeki QR kodu okutarak sipariş verebildiği, ödemelerin peşin alındığı ve sipariş anında stokların otomatik güncellendiği web tabanlı restoran otomasyon sistemidir.
+PHP ve MySQL tabanlı; müşterilerin masa üzerindeki QR kodu okutarak sipariş verebildiği, ödemelerin kart ve peşin alındığı ve sipariş anında stokların otomatik güncellendiği web tabanlı restoran otomasyon sistemidir.
 
 ## Temel Özellikler
 
