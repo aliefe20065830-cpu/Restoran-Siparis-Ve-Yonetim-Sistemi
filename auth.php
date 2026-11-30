@@ -1,5 +1,18 @@
 <?php
+if (!headers_sent()) {
+    header("X-Frame-Options: SAMEORIGIN");
+    header("X-Content-Type-Options: nosniff");
+    header("Referrer-Policy: strict-origin-when-cross-origin");
+}
+
 if (session_status() === PHP_SESSION_NONE) {
+    ini_set('session.use_strict_mode', '1');
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path'     => '/',
+        'httponly' => true,
+        'samesite' => 'Lax'
+    ]);
     session_start();
 }
 
@@ -10,24 +23,70 @@ if (session_status() === PHP_SESSION_NONE) {
 $ROL_SISTEMI_AKTIF = true;
 
 if (isset($_GET['cikis'])) {
-    session_unset();
+    $_SESSION = [];
+    if (ini_get("session.use_cookies")) {
+        $params = session_get_cookie_params();
+        setcookie(session_name(), '', time() - 42000, $params["path"], $params["domain"], $params["secure"], $params["httponly"]);
+    }
     session_destroy();
     header("Location: personel_giris.php");
     exit;
 }
 
+function csrfTokenGetir() {
+    if (empty($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf_token'];
+}
+
+function csrfDogrula($token) {
+    return !empty($_SESSION['csrf_token']) && is_string($token) && hash_equals($_SESSION['csrf_token'], $token);
+}
+
+function girisKilitKontrol() {
+    $kilit_bitis = intval($_SESSION['pin_kilit_bitis'] ?? 0);
+    if ($kilit_bitis > time()) {
+        return $kilit_bitis - time();
+    }
+    if ($kilit_bitis > 0) {
+        unset($_SESSION['pin_kilit_bitis'], $_SESSION['pin_deneme_sayisi']);
+    }
+    return 0;
+}
+
+function hataliPinKaydet() {
+    $deneme = intval($_SESSION['pin_deneme_sayisi'] ?? 0) + 1;
+    $_SESSION['pin_deneme_sayisi'] = $deneme;
+    if ($deneme >= 5) {
+        $_SESSION['pin_kilit_bitis'] = time() + 180; // 5 hatalı denemede 3 dakika kilit
+    }
+}
+
 function personelGirisIsle($db, $girilen_pin) {
     global $ROL_SISTEMI_AKTIF;
-    $girilen_pin = trim($girilen_pin);
+
+    if (girisKilitKontrol() > 0) {
+        return false;
+    }
+
+    $girilen_pin = trim((string)$girilen_pin);
+    if ($girilen_pin === '' || strlen($girilen_pin) > 20) {
+        hataliPinKaydet();
+        return false;
+    }
 
     if (!$ROL_SISTEMI_AKTIF) {
-        if ($girilen_pin === '1234') {
+        if (hash_equals('1234', $girilen_pin)) {
+            unset($_SESSION['pin_deneme_sayisi'], $_SESSION['pin_kilit_bitis']);
+            session_regenerate_id(true);
             $_SESSION['personel_logged_in'] = true;
             $_SESSION['personel_ad'] = 'Yönetici';
             $_SESSION['personel_rol'] = 'admin';
             header("Location: mutfak.php");
             exit;
         }
+        hataliPinKaydet();
         return false;
     }
 
@@ -36,6 +95,9 @@ function personelGirisIsle($db, $girilen_pin) {
     $personel = $p_stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($personel) {
+        unset($_SESSION['pin_deneme_sayisi'], $_SESSION['pin_kilit_bitis']);
+        session_regenerate_id(true);
+
         $_SESSION['personel_logged_in'] = true;
         $_SESSION['personel_id'] = $personel['id'];
         $_SESSION['personel_ad'] = $personel['ad_soyad'];
@@ -51,6 +113,7 @@ function personelGirisIsle($db, $girilen_pin) {
         exit;
     }
 
+    hataliPinKaydet();
     return false;
 }
 
@@ -75,7 +138,7 @@ function yetkiKontrol(array $izinli_roller = []) {
     $personel = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$personel) {
-        session_unset();
+        $_SESSION = [];
         session_destroy();
         header("Location: personel_giris.php?yetki_hata=pasif");
         exit;
@@ -118,7 +181,7 @@ function personelNavbarGetir($aktif_sayfa = '', $sayfa_baslik = '', $sayfa_alt =
     if ($ROL_SISTEMI_AKTIF) {
         $menuler[] = ['dosya' => 'personeller.php', 'baslik' => 'Personel & Yetki', 'ikon' => 'fa-users-gear', 'roller' => ['admin']];
     }
-    $qr_aktif = ($aktif_sayfa === 'qr.php');
+    $qr_aktif = ($aktif_sayfa === 'Qr.php');
     ?>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -367,7 +430,7 @@ function personelNavbarGetir($aktif_sayfa = '', $sayfa_baslik = '', $sayfa_alt =
                         </div>
                     </div>
 
-                    <a href="qr.php" class="rp-qr-btn" title="Tüm Masa QR Kodlarını Görüntüle & Yazdır">
+                    <a href="Qr.php" class="rp-qr-btn" title="Tüm Masa QR Kodlarını Görüntüle & Yazdır">
                         <i class="fa-solid fa-qrcode text-warning"></i>
                         <span>Masa QR Kodları</span>
                     </a>

@@ -2,22 +2,29 @@
 require_once 'db.php';
 require_once 'auth.php';
 
-// Zaten giriş yapılmışsa doğrudan yönetim paneline aktar
 if (!empty($_SESSION['personel_logged_in']) && !isset($_GET['yetki_hata'])) {
-    header("Location: masalar.php");
+    $hedef = (($_SESSION['personel_rol'] ?? '') === 'admin') ? 'admin.php' : 'masalar.php';
+    header("Location: " . $hedef);
     exit;
 }
 
 $hata_mesaji = '';
 $bilgi_mesaji = '';
+$kalan_kilit = girisKilitKontrol();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['personel_giris'])) {
-    $girilen_pin = trim($_POST['pin_kodu'] ?? '');
-    if (personelGirisIsle($db, $girilen_pin)) {
-        header("Location: masalar.php");
-        exit;
+    if (!csrfDogrula($_POST['csrf_token'] ?? '')) {
+        $hata_mesaji = "Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.";
+    } elseif ($kalan_kilit > 0) {
+        $hata_mesaji = "Çok fazla hatalı deneme yaptınız. Lütfen " . $kalan_kilit . " saniye sonra tekrar deneyin.";
     } else {
-        $hata_mesaji = "Hatalı veya pasif personel PIN kodu girdiniz.";
+        $girilen_pin = $_POST['pin_kodu'] ?? '';
+        if (!personelGirisIsle($db, $girilen_pin)) {
+            $kalan_kilit = girisKilitKontrol();
+            $hata_mesaji = ($kalan_kilit > 0)
+                ? "5 kez hatalı PIN girildi. Giriş 3 dakika kilitlendi."
+                : "Hatalı veya pasif personel PIN kodu girdiniz.";
+        }
     }
 }
 
@@ -90,7 +97,6 @@ if (isset($_GET['yetki_hata'])) {
             font-weight: 700;
             padding: 12px;
             width: 100%;
-            transition: transform 0.15s;
         }
         .btn-login:hover {
             background: linear-gradient(135deg, #ea580c, #c2410c);
@@ -119,10 +125,11 @@ if (isset($_GET['yetki_hata'])) {
         <?php endif; ?>
 
         <form method="POST" autocomplete="off">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrfTokenGetir()); ?>">
             <div class="mb-3">
-                <input type="password" name="pin_kodu" inputmode="numeric" maxlength="10" class="form-control pin-input" placeholder="••••" autofocus required>
+                <input type="password" name="pin_kodu" inputmode="numeric" maxlength="10" class="form-control pin-input" placeholder="••••" autofocus required <?php echo ($kalan_kilit > 0) ? 'disabled' : ''; ?>>
             </div>
-            <button type="submit" name="personel_giris" class="btn btn-login">
+            <button type="submit" name="personel_giris" class="btn btn-login" <?php echo ($kalan_kilit > 0) ? 'disabled' : ''; ?>>
                 <i class="fa-solid fa-right-to-bracket me-2"></i>Panele Giriş Yap
             </button>
         </form>
